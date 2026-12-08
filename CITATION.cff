@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use OrbitalSolv-Net, please cite this software."
+title: "OrbitalSolv-Net: 2D Orbital Priors and Cross-Solvent Supervision for Fluorophore Photophysics"
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/AdeCaspeer/OrbitalSolv-Net"
+authors:
+  - family-names: Kang
+    given-names: Yilong
+  - family-names: Yin
+    given-names: Jie
+  - family-names: Peng
+    given-names: Lijuan
+  - family-names: Liu
+    given-names: Chunjiang
+    email: liucj@clas.ac.cn
+  - family-names: Chen
+    given-names: Linjiang
+    orcid: "https://orcid.org/0000-0002-0382-5863"
+  - family-names: Zhang
+    given-names: Xiaolong
+    orcid: "https://orcid.org/0000-0002-9041-6338"

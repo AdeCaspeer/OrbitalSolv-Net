@@ -1,0 +1,28 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging / build artifacts
+build/
+dist/
+*.egg-info/
+
+# Local dataset caches, checkpoints, and run outputs
+/data/
+/runs/
+*.pth
+*.pt
+*.ckpt
+*.bin
+*.pkl
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env

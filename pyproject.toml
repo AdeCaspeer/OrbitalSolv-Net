@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orbitalsolv"
+version = "1.0.0"
+description = "2D orbital priors and cross-solvent supervision for fluorophore photophysics"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.23",
+    "rdkit>=2023.3",
+    "torch>=2.1",
+]
+
+[tool.setuptools.packages.find]
+include = ["orbitalsolv*"]

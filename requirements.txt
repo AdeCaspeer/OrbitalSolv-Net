@@ -1,0 +1,2 @@
+# Install the model package and dependencies declared in pyproject.toml.
+-e .
