@@ -10,10 +10,15 @@ readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
-    "numpy>=1.23",
-    "rdkit>=2023.3",
-    "torch>=2.1",
+    "numpy>=1.23", "scipy>=1.10", "pandas>=2.0", "rdkit>=2023.3",
+    "torch>=2.1", "scikit-learn>=1.3",
 ]
+
+[project.optional-dependencies]
+graph = ["dgl>=1.1", "dgllife>=0.3.2"]
+tabular = ["lightgbm>=4", "xgboost>=2", "tabpfn==10.2.0"]
+chemprop = ["chemprop>=2,<3"]
+unimol = ["unimol_tools", "lightgbm>=4"]
 
 [tool.setuptools.packages.find]
 include = ["orbitalsolv*"]

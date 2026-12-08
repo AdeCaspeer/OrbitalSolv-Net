@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 __version__ = "1.0.0"
 
 _TORCH_EXPORTS = {
+    "OrbitalSolvNet": (".model", "UnifiedBenchTransformer"),
     "CleanOrbitalAnchor": (".model_v2", "CleanOrbitalAnchor"),
     "ModelEMA": (".model_v2", "ModelEMA"),
     "OrbitalSolvNetV2": (".model_v2", "OrbitalSolvNetV2"),
@@ -76,6 +77,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
+    "OrbitalSolvNet",
     "__version__",
     "DYE_NAMES_28",
     "SOLV_NAMES_12",

@@ -1,0 +1,9 @@
+{
+  "files": {
+    "identity_hashes.npz": "eaf342995b30405128e4c896ccb55a6dfd59e4d4a9d740960b55b95a7332b066",
+    "identity_audit.json": "29d763a69cfc4fbb49640d6bef6324c2dfc0ef1afd371a60fd8d4811c9420b0b",
+    "exclusions/abs_exclusions.npz": "47a95c1687b07864f3e66e627fa3115ac051d9165c3048a2aaa218f84c10f37b",
+    "exclusions/emi_exclusions.npz": "f83d0165fe1a998f12b3a3bc97de9b58ccafdbf56f163d82fa58863016e8e2fa",
+    "exclusions/plqy_exclusions.npz": "d51c402c4f3f3b464ea1cf805bd1a4108f8621e4bb7afda6bdbced7ba5a21fa4"
+  }
+}

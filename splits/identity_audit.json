@@ -1,0 +1,20 @@
+{
+  "sealed_source_dyes": 2602,
+  "sealed_canonical_dyes": 2602,
+  "canonicalization_rdkit": "2026.09.2",
+  "hash_rule": "SHA256 of UTF-8 canonical isomeric SMILES; original string on parse failure",
+  "tasks": {
+    "abs": {
+      "rows": 31351,
+      "excluded": 1557
+    },
+    "emi": {
+      "rows": 25566,
+      "excluded": 1469
+    },
+    "plqy": {
+      "rows": 19555,
+      "excluded": 1082
+    }
+  }
+}
