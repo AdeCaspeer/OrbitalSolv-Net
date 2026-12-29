@@ -60,6 +60,11 @@ from orbitalsolv.priors_and_losses import (  # noqa: E402
     transform_solvent_features,
 )
 
+from orbitalsolv.electronic_priors import (  # noqa: E402
+    E_MODES,
+    fit_scalar_scaler,
+    transform_scalar_with_missing,
+)
 from orbitalsolv.model import (ARCH_CHOICES, CONCAT_ARMS, UnifiedBenchTransformer,
     fit_raw_unprotected_1d_huckel, apply_raw_unprotected_1d_huckel,
     compute_step0_1d_anchor_numpy, get_arch_spec)
@@ -79,7 +84,9 @@ def batch_tensors(graphs, pack: dict, rows: np.ndarray, device: torch.device):
     sd = torch.from_numpy(pack["sd"][idx]).to(device)
     ox = torch.from_numpy(pack["orb_x"][idx]).to(device)
     s12 = torch.from_numpy(pack["solv12"][idx]).to(device)
-    return g, fp, md, sd, ox, s12
+    hk2 = torch.from_numpy(pack["hk_gap_2d"][idx]).to(device) if "hk_gap_2d" in pack else None
+    ev2 = torch.from_numpy(pack["pred_ev_2d"][idx]).to(device) if "pred_ev_2d" in pack else None
+    return g, fp, md, sd, ox, s12, hk2, ev2
 
 
 @torch.no_grad()
@@ -88,11 +95,11 @@ def eval_pack_wl(model: UnifiedBenchTransformer, graphs, pack: dict, rows: np.nd
     e_l, int_l, anc_l, alp_l, dip_l, hb_l = [], [], [], [], [], []
     for st in range(0, len(rows), 64):
         sub = rows[st : st + 64]
-        g, fp, md, sd, ox, s12 = batch_tensors(graphs, pack, sub, device=device)
+        g, fp, md, sd, ox, s12, hk2, ev2 = batch_tensors(graphs, pack, sub, device=device)
         eo = torch.from_numpy(pack["e_orb0"][sub]).to(device)
         hg = torch.from_numpy(pack["has_gap"][sub]).to(device)
         if want_decomp:
-            pe, dec = model.forward_wavelength(g, fp, md, sd, ox, s12, eo, hg, t_mean, t_scale, return_decomposition=True)
+            pe, dec = model.forward_wavelength(g, fp, md, sd, ox, s12, eo, hg, t_mean, t_scale, return_decomposition=True, hk_gap_2d=hk2, pred_ev_2d=ev2)
             e_l.append(pe.cpu().numpy())
             int_l.append(dec["e_intrinsic"].cpu().numpy())
             anc_l.append(dec["e_anchor"].cpu().numpy())
@@ -100,7 +107,7 @@ def eval_pack_wl(model: UnifiedBenchTransformer, graphs, pack: dict, rows: np.nd
             dip_l.append(dec["d_dipolar"].cpu().numpy())
             hb_l.append(dec["d_hbond"].cpu().numpy())
         else:
-            pe = model.forward_wavelength(g, fp, md, sd, ox, s12, eo, hg, t_mean, t_scale, return_decomposition=False)
+            pe = model.forward_wavelength(g, fp, md, sd, ox, s12, eo, hg, t_mean, t_scale, return_decomposition=False, hk_gap_2d=hk2, pred_ev_2d=ev2)
             e_l.append(pe.cpu().numpy())
     e_tot = np.concatenate(e_l, axis=0)
     pred_nm, n_clip = energy_to_nm_numpy(e_tot)
@@ -123,7 +130,7 @@ def eval_pack_plqy(model: UnifiedBenchTransformer, graphs, pack: dict, rows: np.
     outs = []
     for st in range(0, len(rows), 64):
         sub = rows[st : st + 64]
-        g, fp, md, sd, ox, s12 = batch_tensors(graphs, pack, sub, device=device)
+        g, fp, md, sd, ox, s12, _, _ = batch_tensors(graphs, pack, sub, device=device)
         outs.append(model.forward_plqy(g, fp, md, sd, ox, s12, t_mean, t_scale).cpu().numpy())
     raw = np.concatenate(outs, axis=0)
     cl = np.clip(raw, 0.0, 1.0)
@@ -143,7 +150,16 @@ def schedule_for_fraction(n_train: int, train_frac: float) -> tuple[int, int, fl
     return max(1600, raw_steps), 120, 0.9920
 
 
-def load_benchmark_data(data_root: Path, bench: str, task: str, fold: int, train_frac: float):
+def load_benchmark_data(
+    data_root: Path,
+    bench: str,
+    task: str,
+    fold: int,
+    train_frac: float,
+    repeat: int | None = None,
+    electronic_mode: str | None = None,
+    surrogate_file: str | None = None,
+):
     proc_dir = data_root / "processed"
     split_dir = data_root / "splits"
     excl_dir = REPO_ROOT / "splits" / "exclusions"
@@ -155,8 +171,21 @@ def load_benchmark_data(data_root: Path, bench: str, task: str, fold: int, train
         if bench == "B3":
             P, Q, R = z["P"], z["Q"], z["R"]
         elif bench == "B1":
-            if train_frac < 0.999:
-                lc = np.load(split_dir / f"B1_lc_subsplits_{task}.npz", allow_pickle=False)
+            if repeat is not None:
+                if abs(train_frac - 0.05) > 1e-6:
+                    raise ValueError("--repeat is defined for fixed 5% (--train-frac 0.05) B1 splits.")
+                rep_src = split_dir / "B1_fixed05_repeats.npz"
+                if not rep_src.exists():
+                    rep_src = REPO_ROOT / "splits" / "B1_fixed05_repeats.npz"
+                rep_z = np.load(rep_src, allow_pickle=False)
+                P = rep_z[f"P_{task}_r{repeat}_f{fold}"]
+                Q = rep_z[f"Q_{task}_f{fold}"]
+                R = rep_z[f"R_{task}_f{fold}"]
+            elif train_frac < 0.999:
+                lc_src = split_dir / f"B1_lc_subsplits_{task}.npz"
+                if not lc_src.exists():
+                    lc_src = REPO_ROOT / "splits" / f"B1_lc_subsplits_{task}.npz"
+                lc = np.load(lc_src, allow_pickle=False)
                 tag = f"f{int(round(train_frac * 100)):02d}"
                 P, Q, R = lc[f"P_{fold}_{tag}"], lc[f"Q_{fold}"], lc[f"R_{fold}"]
             else:
@@ -239,6 +268,20 @@ def load_benchmark_data(data_root: Path, bench: str, task: str, fold: int, train
         "s12_ref": s12_ref, "sd_ref": sd_ref,
         "orb_scaler": osc, "solv_scaler": ssc,
     }
+    if electronic_mode is not None:
+        if electronic_mode in ("E2",):
+            gap_sc = fit_scalar_scaler(orb28[:, 0], P)
+            pack["hk_gap_2d"] = transform_scalar_with_missing(orb28[:, 0], gap_sc)
+            pack["hk_gap_scaler"] = gap_sc
+        if electronic_mode in ("E1", "E4"):
+            if not surrogate_file:
+                raise ValueError(f"--surrogate-file is required for --electronic-mode {electronic_mode}.")
+            with np.load(surrogate_file, allow_pickle=False) as sz:
+                key = f"{task}_f{fold}_pred_ev"
+                pred_ev = sz[key].astype(np.float64) if key in sz else sz["pred_ev"].astype(np.float64)
+            ev_sc = fit_scalar_scaler(pred_ev, P)
+            pack["pred_ev_2d"] = transform_scalar_with_missing(pred_ev, ev_sc)
+            pack["pred_ev_scaler"] = ev_sc
     for ep in ext_evals.values():
         ep["orb_x"] = transform_orbital_features(ep["orb28"], osc)
         ep["solv12"] = transform_solvent_features(ep["solv12_raw"], ssc)
@@ -253,6 +296,9 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--arch", choices=ARCH_CHOICES, default="OrbitalSolv_v2_clean")
     ap.add_argument("--train-frac", type=float, default=1.0, choices=[0.05, 0.10, 0.25, 0.50, 1.0])
+    ap.add_argument("--repeat", type=int, default=None, choices=[0, 1, 2], help="Fixed-budget 5% whole-scaffold repeat index (0..2).")
+    ap.add_argument("--electronic-mode", choices=list(E_MODES), default=None, help="Optional E0..E4 electronic-prior control on KPGT_Fair_Concat.")
+    ap.add_argument("--surrogate-file", type=str, default=None, help="Row-aligned surrogate eV archive for E1/E4.")
     ap.add_argument("--steps", type=int, default=0)
     ap.add_argument("--lr", type=float, default=1.597e-4)
     ap.add_argument("--wd", type=float, default=0.0219)
@@ -276,14 +322,17 @@ def main() -> None:
     data_root = resolve_data_root(args.data_root)
 
     frac_tag = f"_lc{int(round(args.train_frac * 100)):02d}" if args.train_frac < 0.999 else ""
-    out_dir = Path(args.output_dir) / args.bench / f"{args.task}_{args.arch}_f{args.fold}_s{args.seed}{frac_tag}"
+    rep_tag = f"_r{args.repeat}" if args.repeat is not None else ""
+    elec_tag = f"_{args.electronic_mode}" if args.electronic_mode is not None else ""
+    out_dir = Path(args.output_dir) / args.bench / f"{args.task}_{args.arch}{elec_tag}_f{args.fold}_s{args.seed}{frac_tag}{rep_tag}"
     out_dir.mkdir(parents=True, exist_ok=True)
     if (out_dir / "result.json").exists():
         print(f"SKIP_DONE {out_dir}")
         return
 
     graphs, pack, P, Q, R, row_R, y, orb28, steps_def, warmup_def, ema_decay, ext_evals = load_benchmark_data(
-        data_root, args.bench, args.task, args.fold, args.train_frac
+        data_root, args.bench, args.task, args.fold, args.train_frac,
+        repeat=args.repeat, electronic_mode=args.electronic_mode, surrogate_file=args.surrogate_file,
     )
     steps = args.steps if args.steps > 0 else steps_def
     mol_ids, solv_ids = pack["mol_id"], pack["solv_id"]
@@ -353,6 +402,7 @@ def main() -> None:
         sd200_ref=torch.from_numpy(pack["sd_ref"]),
         dropout=spec["dropout"],
         use_bf16=args.bf16,
+        electronic_mode=args.electronic_mode,
     ).to(device)
 
     opt = torch.optim.AdamW(model.parameter_groups(base_lr=args.lr, head_lr_mult=spec["head_lr_mult"], weight_decay=args.wd))
@@ -372,13 +422,13 @@ def main() -> None:
         a_rows = aux_sched[step - 1]
         n_main = len(m_rows)
         full_rows = np.concatenate([m_rows, a_rows]) if len(a_rows) > 0 else m_rows
-        g, fp, md, sd, ox, s12 = batch_tensors(graphs, pack, full_rows, device=device)
+        g, fp, md, sd, ox, s12, hk2, ev2 = batch_tensors(graphs, pack, full_rows, device=device)
 
         if is_wl:
             eo = torch.from_numpy(pack["e_orb0"][full_rows]).to(device)
             hg = torch.from_numpy(pack["has_gap"][full_rows]).to(device)
             y_nm = torch.from_numpy(y[full_rows].astype(np.float32)).to(device)
-            pred_e = model.forward_wavelength(g, fp, md, sd, ox, s12, eo, hg, t_mean, t_scale)
+            pred_e = model.forward_wavelength(g, fp, md, sd, ox, s12, eo, hg, t_mean, t_scale, hk_gap_2d=hk2, pred_ev_2d=ev2)
             loss_main, _ = composite_wavelength_loss(pred_e[:n_main], y_nm[:n_main])
             if spec["pair_weight"] > 0:
                 _, pred_nm_all = composite_wavelength_loss(pred_e, y_nm)

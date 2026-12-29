@@ -6,6 +6,12 @@ import numpy as np
 import torch
 from torch import nn
 import torch.nn.functional as F
+from .electronic_priors import (
+    E_MODES,
+    EXPECTED_INPUT_DIMS,
+    assemble_concat_input,
+    build_concat_mlp,
+)
 from .model_v2 import CleanOrbitalAnchor, PretrainedTrunkReactionField
 from .priors_and_losses import EV_CONST
 
@@ -100,11 +106,16 @@ class UnifiedBenchTransformer(nn.Module):
         sd200_ref: torch.Tensor,
         dropout: float = 0.08,
         use_bf16: bool = False,
+        electronic_mode: str | None = None,
     ):
         super().__init__()
         self.arch = arch
         self.task_type = task_type
         self.use_bf16 = use_bf16
+        if electronic_mode is not None:
+            if electronic_mode not in E_MODES or arch != "KPGT_Fair_Concat" or task_type != "wavelength":
+                raise ValueError("electronic_mode requires arch='KPGT_Fair_Concat' and wavelength task.")
+        self.electronic_mode = electronic_mode
 
         self.encoder = encoder
         self.encoder.predictor = nn.Identity()
@@ -123,15 +134,8 @@ class UnifiedBenchTransformer(nn.Module):
         self.qy_gate = None
 
         if arch in CONCAT_ARMS:
-            self.concat_mlp = nn.Sequential(
-                nn.Linear(256 + 31 + 12, 256),
-                nn.LayerNorm(256),
-                nn.GELU(),
-                nn.Dropout(dropout),
-                nn.Linear(256, 1),
-            )
-            nn.init.zeros_(self.concat_mlp[-1].weight)
-            nn.init.zeros_(self.concat_mlp[-1].bias)
+            in_dim = EXPECTED_INPUT_DIMS[electronic_mode] if electronic_mode is not None else (256 + 31 + 12)
+            self.concat_mlp = build_concat_mlp(in_dim, dropout=dropout)
             if arch == "Concat_ChannelRF_PairLoss":
                 self.trunk_rf = PretrainedTrunkReactionField(
                     solv12_ref=solv12_ref, sd200_ref=sd200_ref, orb_dim=31, dropout=dropout
@@ -186,15 +190,42 @@ class UnifiedBenchTransformer(nn.Module):
         h_base = self.base_shared(z)
         return z, h_base
 
-    def forward_wavelength(self, graph, fp, md, sd, orb_x, solv12, e_orb0, has_gap, t_mean: float, t_scale: float, return_decomposition: bool = False):
+    def forward_wavelength(
+        self,
+        graph,
+        fp,
+        md,
+        sd,
+        orb_x,
+        solv12,
+        e_orb0,
+        has_gap,
+        t_mean: float,
+        t_scale: float,
+        return_decomposition: bool = False,
+        hk_gap_2d: torch.Tensor | None = None,
+        pred_ev_2d: torch.Tensor | None = None,
+        clamp_dipolar: bool = False,
+        clamp_hbond: bool = False,
+        fixed_query: bool = False,
+    ):
         z, h_base = self._encode(graph, fp, md, sd)
         if self.arch in CONCAT_ARMS:
             h_in = h_base
             n_dip = torch.zeros(h_base.size(0), device=h_base.device)
             n_hb = torch.zeros(h_base.size(0), device=h_base.device)
             if self.trunk_rf is not None:
-                h_in, n_dip, n_hb = self.trunk_rf(z, h_base, orb_x, sd, solv12)
-            raw_norm = self.head_main(h_in).squeeze(-1) + self.concat_mlp(torch.cat([h_base, orb_x, solv12], dim=-1)).squeeze(-1)
+                h_in, n_dip, n_hb = self.trunk_rf(
+                    z, h_base, orb_x, sd, solv12,
+                    clamp_dipolar=clamp_dipolar, clamp_hbond=clamp_hbond, fixed_query=fixed_query,
+                )
+            if self.electronic_mode is not None:
+                mlp_in = assemble_concat_input(
+                    self.electronic_mode, h_base, solv12, orb_x=orb_x, hk_gap_2d=hk_gap_2d, pred_ev_2d=pred_ev_2d
+                )
+            else:
+                mlp_in = torch.cat([h_base, orb_x, solv12], dim=-1)
+            raw_norm = self.head_main(h_in).squeeze(-1) + self.concat_mlp(mlp_in).squeeze(-1)
             e_tot = raw_norm * t_scale + t_mean
             if return_decomposition:
                 zeros = torch.zeros_like(e_tot)
@@ -202,7 +233,10 @@ class UnifiedBenchTransformer(nn.Module):
             return e_tot
 
         if self.trunk_rf is not None:
-            h_eff, n_dip, n_hb = self.trunk_rf(z, h_base, orb_x, sd, solv12)
+            h_eff, n_dip, n_hb = self.trunk_rf(
+                z, h_base, orb_x, sd, solv12,
+                clamp_dipolar=clamp_dipolar, clamp_hbond=clamp_hbond, fixed_query=fixed_query,
+            )
             e_solute_trunk = self.head_main(h_base).squeeze(-1) * t_scale + t_mean
             e_tot_trunk = self.head_main(h_eff).squeeze(-1) * t_scale + t_mean
             de_solv = e_tot_trunk - e_solute_trunk

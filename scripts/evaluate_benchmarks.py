@@ -144,6 +144,8 @@ def main() -> None:
     ap.add_argument("--reference-model", default=None)
     ap.add_argument("--external-family", choices=["xanthene", "cyanine"])
     ap.add_argument("--unseen-only", action="store_true", help="Restrict external transfer to dyes absent from FluoDB")
+    ap.add_argument("--cluster-groups-file", default=None, help="Optional `.npz` mapping `rows_R` to scaffold or core group IDs for structural cluster bootstrap.")
+    ap.add_argument("--cluster-key", default="group_id", help="Array key inside `--cluster-groups-file`.")
     args = ap.parse_args()
 
     cand = load_prediction(args.candidate, args.model, args.fold, args.seed, args.external_family, args.unseen_only)
@@ -166,6 +168,14 @@ def main() -> None:
             np.abs(ref["pred_R"] - ref["y_R"]),
             cand["mol_R"],
         )
+        if args.cluster_groups_file:
+            with np.load(args.cluster_groups_file, allow_pickle=False) as gz:
+                grp_all = gz[args.cluster_key]
+            report["paired_structural_cluster_bootstrap"] = paired_cluster_bootstrap(
+                np.abs(cand["pred_R"] - cand["y_R"]),
+                np.abs(ref["pred_R"] - ref["y_R"]),
+                grp_all[cand["rows_R"]],
+            )
     print(json.dumps(report, indent=2))
 
 

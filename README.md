@@ -13,9 +13,11 @@ checkout is needed to run OrbitalSolv-Net. Pretrained weights are downloaded sep
 - `orbitalsolv/model_v2.py`: orbital anchors, solvent modulation, and EMA.
 - `orbitalsolv/encoder.py`, `graph.py`, `backbone.py`: integrated molecular encoder and batching.
 - `orbitalsolv/descriptors.py`, `huckel.py`, `rdkit_features/`: orbital, solvent, and standard descriptors.
+- `orbitalsolv/electronic_priors.py`, `conformers.py`: controlled E0–E4 electronic-prior inputs, primary-$\pi$ rotor screening, and GFN2-xTB conformer parsing.
 - `orbitalsolv/priors_and_losses.py`: calibration, scaling, paired sampling, and losses.
 - `scripts/`: data preparation, training, checkpoint inference, and evaluation.
 - `scripts/baselines/`: external baseline training and prediction.
+- `scripts/priors/`: scaffold-disjoint Chemprop v2 TD-DFT surrogate and GFN2-xTB multi-conformer $\Phi$ runners.
 - `splits/`: actual experimental indices, exclusion masks, identity hashes, and SHA-256 manifests.
 - `tests/`: descriptor, model, optimizer-group, and split-integrity checks.
 
@@ -77,9 +79,10 @@ python scripts/install_splits.py --data-root ./data
 ```
 
 The integrity check verifies file digests, all 2,602 sealed-dye identity hashes,
-exclusion masks, zero sealed-dye overlap, disjoint B1/B2 dye groups, and nested
-learning-curve subsets. Only identity hashes, not sealed experimental labels,
-are included. The B1 learning-curve archives cover absorption and emission.
+exclusion masks, zero sealed-dye overlap, disjoint B1/B2 dye groups, nested
+5%–100% learning-curve subsets across absorption, emission, and quantum yield,
+and all 45 fixed-budget 5% whole-scaffold repeated splits. Only identity hashes,
+not sealed experimental labels, are included.
 
 ## Train OrbitalSolv-Net
 
@@ -92,9 +95,25 @@ Benchmarks are `B1`, `B2`, `B3`, `B4_xanthene`, and `B4_cyanine`;
 tasks are `abs`, `emi`, and `plqy`. B3 uses seeds 42, 43, and 44 and
 also exports predictions for both external B4 families.
 
-For low-data B1 absorption/emission, add `--train-frac 0.05`, `0.10`,
-`0.25`, or `0.50`; the full-data setting is `1.0`.
+For low-data B1 absorption, emission, and quantum yield, add `--train-frac 0.05`,
+`0.10`, `0.25`, or `0.50` (and `--repeat 0`, `1`, or `2` for the three fixed-budget
+5% whole-scaffold repeats); the full-data setting is `1.0`.
 The trainer applies the corresponding training-step floors and EMA schedule.
+
+For controlled E0–E4 electronic-prior comparisons under the unanchored `Concat` head,
+first train the scaffold-disjoint Chemprop v2 TD-DFT surrogates on UVVisML and then
+pass `--electronic-mode {E0,E1,E2,E3,E4}`:
+
+```bash
+python scripts/priors/train_tddft_surrogate.py --uvvisml-dir /path/to/uvvisml_wB97XD3 --data-root ./data
+python scripts/train_transformer.py --bench B1 --task abs --fold 0 --seed 42 --arch KPGT_Fair_Concat --train-frac 0.05 --repeat 0 --electronic-mode E4 --surrogate-file runs/surrogates/b1_row_aligned_surrogate_ev.npz
+```
+
+For the rotatable donor–acceptor versus rigid-control GFN2-xTB multi-conformer $\Phi$ benchmark:
+
+```bash
+python scripts/priors/run_conformer_benchmark.py --data-root ./data --xtb-bin xtb
+```
 
 Each run writes `model.pt` (weights and fitted preprocessing parameters),
 `predictions.npz`, and `result.json` under `runs/<benchmark>/`.

@@ -3,6 +3,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .conformers import (
+    ENSEMBLE_3D_EXTRA_NAMES,
+    PREREG_XTB_SPEC,
+    STATIC_3D_NAMES,
+    identify_donors_acceptors_and_axes,
+    minimum_gap_fragment_smiles,
+    optimize_dye_conformers_xtb,
+    parse_xtb_stdout,
+    primary_pi_component_atoms,
+    union_cluster_did_bootstrap,
+)
 from .descriptors import (
     DYE_NAMES_28,
     SOLV_NAMES_12,
@@ -63,6 +74,8 @@ _TORCH_EXPORTS = {
     "PrecisionOrbitalAnchor": (".model_v2", "PrecisionOrbitalAnchor"),
     "PretrainedTrunkReactionField": (".model_v2", "PretrainedTrunkReactionField"),
     "ReactionFieldSolvationHead": (".model_v2", "ReactionFieldSolvationHead"),
+    "E_MODES": (".electronic_priors", "E_MODES"),
+    "EXPECTED_INPUT_DIMS": (".electronic_priors", "EXPECTED_INPUT_DIMS"),
 }
 
 
@@ -118,4 +131,15 @@ __all__ = [
     "composite_wavelength_loss",
     "composite_shift_loss",
     "composite_plqy_loss",
+    "E_MODES",
+    "EXPECTED_INPUT_DIMS",
+    "PREREG_XTB_SPEC",
+    "STATIC_3D_NAMES",
+    "ENSEMBLE_3D_EXTRA_NAMES",
+    "primary_pi_component_atoms",
+    "minimum_gap_fragment_smiles",
+    "identify_donors_acceptors_and_axes",
+    "parse_xtb_stdout",
+    "optimize_dye_conformers_xtb",
+    "union_cluster_did_bootstrap",
 ]

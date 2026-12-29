@@ -104,6 +104,35 @@ class TestOrbitalSolvNet(unittest.TestCase):
         self.assertTrue(torch.isfinite(total).item())
         self.assertIsNotNone(pred_e.grad)
 
+    def test_xtb_dipole_parser_and_da_rotor_screening(self):
+        sample_out = """
+         TOTAL ENERGY              -42.12500000 Eh
+         HOMO-LUMO GAP               2.85000000 eV
+         molecular dipole:
+                       x           y           z       tot (Debye)
+         q only:    0.500       0.000       0.000       1.271
+           full:    1.000       0.000       0.000       2.5417
+         molecular quadrupole (traceless):
+                      xx          xy          yy          xz          yz          zz
+           full:   -9.800       0.120       4.500       0.000       0.000       5.300
+        """
+        e_eh, gap_ev, dip_d = osn.parse_xtb_stdout(sample_out)
+        self.assertAlmostEqual(e_eh, -42.125, places=6)
+        self.assertAlmostEqual(gap_ev, 2.85, places=6)
+        self.assertAlmostEqual(dip_d, 2.5417, places=4)
+
+        bad_out = sample_out.replace("2.5417", "9.9999")
+        self.assertIsNone(osn.parse_xtb_stdout(bad_out)[2])
+
+        da_mol = Chem.MolFromSmiles("CN(C)c1ccc(C#N)cc1")
+        da_info = osn.identify_donors_acceptors_and_axes(da_mol, osn.primary_pi_component_atoms(da_mol))
+        self.assertGreaterEqual(len(da_info["active_da_quads"]), 1)
+
+        amide_mol = Chem.MolFromSmiles("CC(=O)Nc1ccc(C#N)cc1")
+        am_info = osn.identify_donors_acceptors_and_axes(amide_mol, osn.primary_pi_component_atoms(amide_mol))
+        self.assertEqual(len(am_info["active_da_quads"]), 0)
+        self.assertGreaterEqual(len(am_info["excluded_amide_sulfonyl_N"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

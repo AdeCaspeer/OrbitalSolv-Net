@@ -309,7 +309,17 @@ class PretrainedTrunkReactionField(nn.Module):
         nn.init.zeros_(self.rf_mlp[-1].weight)
         nn.init.zeros_(self.rf_mlp[-1].bias)
 
-    def forward(self, z_3072: torch.Tensor, h_base: torch.Tensor, orb_x: torch.Tensor, sd200: torch.Tensor, solv12: torch.Tensor):
+    def forward(
+        self,
+        z_3072: torch.Tensor,
+        h_base: torch.Tensor,
+        orb_x: torch.Tensor,
+        sd200: torch.Tensor,
+        solv12: torch.Tensor,
+        clamp_dipolar: bool = False,
+        clamp_hbond: bool = False,
+        fixed_query: bool = False,
+    ):
         bsz = z_3072.size(0)
         d_c = self.chrom_enc(torch.cat([h_base, orb_x], dim=-1))
         d_c_dip, d_c_hb = d_c[:, :self.half], d_c[:, self.half:]
@@ -319,17 +329,19 @@ class PretrainedTrunkReactionField(nn.Module):
 
         p_dip = self.phi_dip(torch.cat([solv12[:, dip_idx], sd200], dim=-1))
         p_dip_ref = self.phi_dip(torch.cat([self.solv12_ref[dip_idx], self.sd200_ref], dim=-1).unsqueeze(0))
-        dp_dip = p_dip - p_dip_ref
+        dp_dip = torch.zeros_like(p_dip) if clamp_dipolar else (p_dip - p_dip_ref)
 
         p_hb = self.phi_hb(solv12[:, hb_idx])
         p_hb_ref = self.phi_hb(self.solv12_ref[hb_idx].unsqueeze(0))
-        dp_hb = p_hb - p_hb_ref
+        dp_hb = torch.zeros_like(p_hb) if clamp_hbond else (p_hb - p_hb_ref)
 
         # Channel-orthogonal reaction-field perturbation (identically zero at nonpolar reference s_ref!)
         r_rf = torch.cat([d_c_dip * dp_dip, d_c_hb * dp_hb], dim=-1)
 
         # Cross-token solvent attention queried by physical solvent field [p_dip, p_hb]
-        q_solv = torch.cat([p_dip, p_hb], dim=-1)
+        p_dip_q = p_dip if (not clamp_dipolar or fixed_query) else p_dip_ref.expand(bsz, -1)
+        p_hb_q = p_hb if (not clamp_hbond or fixed_query) else p_hb_ref.expand(bsz, -1)
+        q_solv = torch.cat([p_dip_q, p_hb_q], dim=-1)
         tokens = z_3072.view(bsz, self.n_tokens, -1)
         K = self.tok_k(tokens)
         V = self.tok_v(tokens)

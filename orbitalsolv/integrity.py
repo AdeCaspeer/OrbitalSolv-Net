@@ -43,7 +43,7 @@ def verify_release():
                 assert not (groups[0] & groups[1] or groups[0] & groups[2] or groups[1] & groups[2])
         z = np.load(SPLITS / f"B3_fluodb_masks_{task}.npz")
         assert all(not ex[z[key]].any() for key in ("P", "Q", "R"))
-    for task in ("abs", "emi"):
+    for task in ("abs", "emi", "plqy"):
         base = np.load(SPLITS / f"B1_scaffold_5fold_{task}.npz")
         lc = np.load(SPLITS / f"B1_lc_subsplits_{task}.npz")
         for fold in range(5):
@@ -55,11 +55,24 @@ def verify_release():
             assert previous == set(base[f"P_{fold}"].tolist())
             for key in ("Q", "R"):
                 assert np.array_equal(lc[f"{key}_{fold}"], base[f"{key}_{fold}"])
+    rep_z = np.load(SPLITS / "B1_fixed05_repeats.npz", allow_pickle=False)
+    for task in ("abs", "emi", "plqy"):
+        base = np.load(SPLITS / f"B1_scaffold_5fold_{task}.npz")
+        ex = np.load(SPLITS / "exclusions" / f"{task}_exclusions.npz")["excluded"]
+        for fold in range(5):
+            base_p = set(base[f"P_{fold}"].tolist())
+            assert np.array_equal(rep_z[f"Q_{task}_f{fold}"], base[f"Q_{fold}"])
+            assert np.array_equal(rep_z[f"R_{task}_f{fold}"], base[f"R_{fold}"])
+            for rep in range(3):
+                sub_p = rep_z[f"P_{task}_r{rep}_f{fold}"]
+                assert not ex[sub_p].any()
+                assert set(sub_p.tolist()) <= base_p
     b4 = np.load(SPLITS / "B4_external_families.npz", allow_pickle=False)
     for family in ("xanthene", "cyanine"):
         assert not ({identity_hash(s) for s in b4[f"{family}_smiles"]} & sealed)
     return {"sealed_source_dyes": 2602, "sealed_overlap": 0,
-            "benchmark_archives": 10, "learning_curve_archives": 2, "sha256": "verified"}
+            "benchmark_archives": 10, "learning_curve_archives": 3,
+            "fixed05_repeat_splits": 45, "sha256": "verified"}
 
 def verify_input_rows(task, smiles):
     with np.load(SPLITS / "identity_hashes.npz", allow_pickle=False) as z:
