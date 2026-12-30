@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "orbitalsolv"
-version = "1.0.0"
+version = "1.0.1"
 description = "2D orbital priors and cross-solvent supervision for fluorophore photophysics"
 readme = "README.md"
 license = {text = "MIT"}

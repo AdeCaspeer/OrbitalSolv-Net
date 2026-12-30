@@ -64,7 +64,7 @@ if TYPE_CHECKING:
         ReactionFieldSolvationHead,
     )
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 _TORCH_EXPORTS = {
     "OrbitalSolvNet": (".model", "UnifiedBenchTransformer"),

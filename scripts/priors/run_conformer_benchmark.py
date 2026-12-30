@@ -14,6 +14,7 @@ import csv
 from functools import lru_cache
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -109,13 +110,23 @@ def select_matched_cohort(row_smiles: list[str], sp_npz, target_per_group: int =
         elif is_rig:
             rig_by_fold[fold].append(smi)
 
-    base_q = target_per_group // 5
-    quotas = {k: base_q + (1 if k < (target_per_group % 5) else 0) for k in range(5)}
+    max_per_fold = [min(len(da_by_fold[k]), len(rig_by_fold[k])) for k in range(5)]
+    cap_total_each = min(target_per_group, sum(max_per_fold))
+    raw_quotas = [cap_total_each * max_per_fold[k] / max(1, sum(max_per_fold)) for k in range(5)]
+    quotas = [min(max_per_fold[k], int(math.floor(q))) for k, q in enumerate(raw_quotas)]
+    rem_q = cap_total_each - sum(quotas)
+    for k in sorted(range(5), key=lambda idx: (-(raw_quotas[idx] - quotas[idx]), idx)):
+        if rem_q <= 0:
+            break
+        if quotas[k] < max_per_fold[k]:
+            quotas[k] += 1
+            rem_q -= 1
+
     cohort: dict[str, dict] = {}
     for k in range(5):
-        q_k = min(quotas[k], len(da_by_fold[k]), len(rig_by_fold[k]))
+        q_k = quotas[k]
         scaf_groups: dict[str, list[str]] = defaultdict(list)
-        for s in da_by_fold[k]:
+        for s in sorted(da_by_fold[k]):
             scaf_groups[murcko_key(s)].append(s)
         scafs_sorted = sorted(
             scaf_groups.keys(),
@@ -123,9 +134,13 @@ def select_matched_cohort(row_smiles: list[str], sp_npz, target_per_group: int =
         )
         chosen_da: list[str] = []
         for sc in scafs_sorted:
-            grp = sorted(scaf_groups[sc], key=lambda x: hashlib.sha256(f"20261229:{x}".encode("utf-8")).hexdigest())
-            take = grp[: max(0, q_k - len(chosen_da))]
-            chosen_da.extend(take)
+            grp = scaf_groups[sc]
+            if len(chosen_da) + len(grp) <= q_k:
+                chosen_da.extend(grp)
+            elif len(chosen_da) < q_k:
+                need = q_k - len(chosen_da)
+                grp_sorted = sorted(grp, key=lambda x: hashlib.sha256(f"20261229:{x}".encode("utf-8")).hexdigest())
+                chosen_da.extend(grp_sorted[:need])
             if len(chosen_da) >= q_k:
                 break
 

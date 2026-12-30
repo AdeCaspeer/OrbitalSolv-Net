@@ -130,16 +130,14 @@ def train_and_export(args: argparse.Namespace) -> None:
     id_npz = np.load(SPLITS / "identity_hashes.npz", allow_pickle=False)
     sealed_hashes = set(id_npz["sealed_sha256"].tolist())
 
-    task_smiles = {t: load_fluodb_smiles(raw_fluodb, t) for t in ("abs", "emi")}
+    task_smiles = {t: load_fluodb_smiles(raw_fluodb, t) for t in ("abs", "emi", "plqy")}
     fluodb_all_dyes: set[str] = set()
     fold_qr_scafs: dict[int, set[str]] = {k: set() for k in range(5)}
 
+    for t in ("abs", "emi", "plqy"):
+        fluodb_all_dyes.update(task_smiles[t])
     for t in ("abs", "emi"):
-        ex = np.load(SPLITS / "exclusions" / f"{t}_exclusions.npz")["excluded"].astype(bool)
         sp = np.load(SPLITS / f"B1_scaffold_5fold_{t}.npz", allow_pickle=False)
-        for idx, smi in enumerate(task_smiles[t]):
-            if not ex[idx]:
-                fluodb_all_dyes.add(smi)
         for k in range(5):
             qr = np.concatenate([sp[f"Q_{k}"], sp[f"R_{k}"]])
             fold_qr_scafs[k].update(murcko_key(task_smiles[t][int(r)]) for r in qr)
@@ -196,7 +194,7 @@ def train_and_export(args: argparse.Namespace) -> None:
             mp = cpnn.BondMessagePassing(d_v=featurizer.atom_fdim, d_e=featurizer.bond_fdim, d_h=300, depth=3, dropout=0.10)
             ffn = cpnn.RegressionFFN(n_tasks=1, input_dim=mp.output_dim, hidden_dim=300, n_layers=2, dropout=0.10)
             model = models.MPNN(mp, cpnn.MeanAggregation(), ffn, batch_norm=False).to(args.device)
-            opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
+            opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
             rng = np.random.default_rng(sd + 1009)
             best_mae, best_state, bad = float("inf"), copy.deepcopy(model.state_dict()), 0
 
@@ -260,10 +258,11 @@ def main() -> None:
     ap.add_argument("--data-root", default=None, help="OrbitalSolv-Net runtime data directory (default `./data`).")
     ap.add_argument("--output-dir", default="runs/surrogates")
     ap.add_argument("--seeds", default="42,43,44")
-    ap.add_argument("--max-epochs", type=int, default=45)
-    ap.add_argument("--patience", type=int, default=8)
-    ap.add_argument("--batch-size", type=int, default=64)
+    ap.add_argument("--max-epochs", type=int, default=60)
+    ap.add_argument("--patience", type=int, default=12)
+    ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--weight-decay", type=float, default=1e-4)
     ap.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
     train_and_export(ap.parse_args())
 

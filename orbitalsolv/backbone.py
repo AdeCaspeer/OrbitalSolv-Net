@@ -46,7 +46,7 @@ def build_default_predictor(
     d_input_feats: int = 3072,
     n_tasks: int = 1,
     n_layers: int = 2,
-    predictor_drop: float = 0.0,
+    predictor_drop: float = 0.1,
     d_hidden_feats: int = 256,
     device: str | torch.device = "cpu",
 ) -> nn.Module:
@@ -76,7 +76,7 @@ def build_light_backbone(
     load_pretrained: bool = True,
     pretrained_path: str | Path | None = None,
     config_name: str = "base",
-    dropout: float = 0.0,
+    dropout: float = 0.1,
     d_fp_feats: int = 512,
     d_md_feats: int = 200,
     d_sd_feats: int = 200,
